@@ -47,12 +47,6 @@
           <svg class="brand-mark" viewBox="0 0 30 30" aria-hidden="true"><path fill="var(--green)" fill-rule="evenodd" d="M9 0h12a9 9 0 0 1 9 9v12a9 9 0 0 1-9 9H9a9 9 0 0 1-9-9V9a9 9 0 0 1 9-9ZM6 17h4v8H6Zm7-5h4v13h-4Zm7-4h4v17h-4Z"/></svg>
           <span class="brand-name">gabarita<span class="brand-dot">.</span></span>
         </a>
-        <div class="account-controls" aria-label="Conta e sincronização">
-          <span id="account-avatar" class="account-avatar" hidden></span>
-          <span id="account-status" class="account-status">Histórico local</span>
-          <button class="account-button account-button-secondary" id="google-signout-button" type="button" hidden>Sair</button>
-          <button class="account-button" id="google-signin-button" type="button">Entrar com Google</button>
-        </div>
       </header>
 
       <!-- TELA: INÍCIO -->
@@ -163,7 +157,7 @@
                 <h2>Histórico de correções</h2>
                 <p>Abra uma correção anterior para rever cada questão, suas respostas e o gabarito oficial.</p>
                 <div class="history-actions">
-                  <button class="text-button" type="button" id="export-button"><span class="material-symbols-outlined" aria-hidden="true">file_download</span> Exportar cópia</button>
+                  <button class="text-button" type="button" id="export-button"><span class="material-symbols-outlined" aria-hidden="true">file_download</span> Exportar</button>
                   <button class="text-button" type="button" id="import-trigger"><span class="material-symbols-outlined" aria-hidden="true">file_upload</span> Importar</button>
                   <input type="file" id="import-file" accept="application/json,.json" hidden />
                   <button class="text-button" id="clear-history-button" type="button"><span class="material-symbols-outlined" aria-hidden="true">delete</span> Apagar histórico</button>
@@ -191,7 +185,6 @@
 
           <div class="history-footer">
             <span id="history-count">0 envios salvos</span>
-            <span class="storage-note"><span class="status-dot" aria-hidden="true"></span> <span id="storage-status-text">Histórico salvo neste navegador</span></span>
           </div>
         </section>
       </section>
@@ -399,8 +392,6 @@
     </div>
   </dialog>
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="supabase-config.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

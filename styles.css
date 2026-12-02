@@ -110,23 +110,6 @@ p { margin: 0; }
 }
 .mobile-menu-toggle { display: none; }
 .mobile-brand { display: none; align-items: center; gap: 8px; margin-right: auto; color: var(--ink); text-decoration: none; }
-.account-controls { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.account-status { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; font-weight: 600; }
-.account-avatar {
-  width: 32px; height: 32px; border-radius: 50%; background: var(--purple-soft); color: var(--purple-dark);
-  display: grid; place-items: center; font-weight: 700; font-size: 12px; overflow: hidden;
-}
-.account-avatar[hidden] { display: none; }
-.account-avatar img { width: 100%; height: 100%; object-fit: cover; }
-.account-button {
-  min-height: 36px; padding: 0 14px; border-radius: var(--radius-sm);
-  border: 1px solid #cdeedf; background: var(--green-soft); color: var(--green-dark);
-  font-size: 13px; font-weight: 700; white-space: nowrap; transition: background .15s, border-color .15s;
-}
-.account-button:hover:not(:disabled) { background: #d6f2e5; border-color: #9edcc0; }
-.account-button:disabled { opacity: .5; cursor: not-allowed; }
-.account-button-secondary { border-color: var(--line); background: #fff; color: var(--muted); }
-.account-button-secondary:hover:not(:disabled) { background: #f8fafc; border-color: #d3dae5; }
 
 /* ---------- Títulos e hero ---------- */
 .eyebrow {
@@ -562,18 +545,6 @@ p { margin: 0; }
 .history-subject-tags { display: flex; flex-wrap: wrap; gap: 6px; min-height: 26px; }
 .history-subject-tag { font-size: 11px; padding: 3px 8px; }
 .subject-overflow { font-size: 11px; font-weight: 700; color: var(--muted); padding: 3px 6px; }
-.storage-action {
-  width: 34px; height: 34px; display: inline-grid; place-items: center; padding: 0; border: 0;
-  border-radius: 9px; background: transparent;
-}
-.storage-action .material-symbols-outlined { font-size: 20px; }
-.storage-action.local { color: var(--gold-dark); background: var(--gold-soft); }
-.storage-action.cloud { color: var(--blue); background: var(--blue-soft); }
-.storage-action:hover:not(:disabled) { background: var(--line-soft); }
-.storage-action.local:hover:not(:disabled) { color: var(--gold-dark); background: #fbe8b6; }
-.storage-action.cloud:hover:not(:disabled) { color: #1d4fa6; background: #d9e7fb; }
-.storage-action:disabled { cursor: not-allowed; opacity: .6; }
-.storage-action.pending { opacity: .7; }
 .history-card-actions {
   display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: auto;
   padding-top: 12px; border-top: 1px solid var(--line-soft);
@@ -583,7 +554,7 @@ p { margin: 0; }
   font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px;
 }
 .row-action:hover { background: var(--line-soft); color: var(--ink); }
-.history-card-actions .storage-action { margin-right: auto; }
+
 .row-action .material-symbols-outlined { font-size: 16px; }
 .row-action.view { order: -1; flex: 1 1 100%; justify-content: center; margin-bottom: 2px; padding: 9px 12px; color: var(--green-dark); background: var(--green-soft); font-size: 13px; }
 .row-action.view:hover { background: #d4f1e4; color: var(--green-dark); }
@@ -665,7 +636,6 @@ p { margin: 0; }
   .mobile-brand { display: flex; }
   .mobile-brand .brand-mark { width: 26px; height: 26px; }
   .mobile-brand .brand-name { font-size: 18px; }
-  .account-controls { margin-left: auto; }
   .topbar { height: 60px; }
   .main-content { margin-left: 0; padding: 0 22px 40px; }
   .home-actions { grid-template-columns: 1fr; }
@@ -682,7 +652,6 @@ p { margin: 0; }
 
 @media (max-width: 640px) {
   .main-content { padding: 0 16px 36px; }
-  .account-status { display: none; }
   .hero { flex-direction: column-reverse; align-items: flex-start; padding: 28px 24px; gap: 16px; }
   .hero-art { width: 150px; height: 150px; margin-bottom: 6px; }
   .hero h1, .page-title h1 { font-size: 24px; }
@@ -716,8 +685,6 @@ p { margin: 0; }
   .mobile-brand { gap: 6px; }
   .mobile-brand .brand-mark { width: 24px; height: 24px; }
   .mobile-brand .brand-name { font-size: 16px; }
-  .account-controls { gap: 6px; }
-  .account-button { padding: 0 8px; font-size: 12px; }
 }
 
 /* Cabeçalho fixo no mobile */
@@ -733,16 +700,6 @@ p { margin: 0; }
   }
   .mobile-menu-toggle:hover { background: #24396a; border-color: #405580; }
   .mobile-menu-toggle:focus-visible { outline: 2px solid #4fd3a4; outline-offset: 2px; }
-  .account-status { color: #cfd8e8; }
-  .account-avatar { background: var(--navy-2); color: #d8d1ff; border: 1px solid var(--navy-line); }
-  .account-button {
-    background: var(--green-dark); border-color: #3ba87f; color: #fff;
-  }
-  .account-button:hover:not(:disabled) { background: var(--green); border-color: #58c69d; }
-  .account-button-secondary {
-    background: var(--navy-2); border-color: var(--navy-line); color: #e5ecf7;
-  }
-  .account-button-secondary:hover:not(:disabled) { background: #24396a; border-color: #405580; }
 }
 @media (max-width: 640px) {
   .topbar { margin: 0 -16px; padding: 0 16px; }

@@ -48,15 +48,10 @@
     detailHeading: $('#detail-heading'), backToHistoryButton: $('#back-to-history-button'),
     detailToolbar: $('.detail-toolbar'), newCorrectionHeading: $('#new-correction-heading'),
     sidebar: $('#app-sidebar'), mobileMenuToggle: $('#mobile-menu-toggle'),
-    mobileMenuClose: $('#mobile-menu-close'), mobileMenuBackdrop: $('#mobile-menu-backdrop'),
-    accountStatus: $('#account-status'), signInButton: $('#google-signin-button'),
-    signOutButton: $('#google-signout-button'), accountAvatar: $('#account-avatar'),
-    storageStatus: $('#storage-status-text'),
-    sidebarStorageStatus: $('#sidebar-storage-status')
+    mobileMenuClose: $('#mobile-menu-close'), mobileMenuBackdrop: $('#mobile-menu-backdrop')
   };
 
-  let submissions = loadSubmissions();
-  let cloudSubmissionIds = new Set();
+  let submissions;
   let currentDraft = null;
   let editingId = null;
   let activeResultId = null;
@@ -68,19 +63,6 @@
   let detailReturnScreen = 'correction';
   let toastTimeout;
   let pendingConfirm = null;
-  let currentUser = null;
-  let authInitialized = false;
-  let activeUserId = null;
-  let authFlowVersion = 0;
-  let cloudSyncTask = Promise.resolve(true);
-
-  const SUPABASE_CONFIG = window.GABARITA_SUPABASE_CONFIG || {};
-  const supabaseClient = window.supabase?.createClient && SUPABASE_CONFIG.url && SUPABASE_CONFIG.anonKey
-    ? window.supabase.createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey, {
-        auth: { flowType: 'pkce', autoRefreshToken: true, persistSession: true, detectSessionInUrl: true }
-      })
-    : null;
-
   function makeId() { return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`; }
   function validSubmission(item) {
     return item && typeof item.id === 'string' && Array.isArray(item.key) && Array.isArray(item.answers) && item.key.length > 0 && item.key.length === item.answers.length;
@@ -101,111 +83,15 @@
       }));
     } catch (error) { console.warn('Histórico indisponível:', error); return []; }
   }
-  function getUserCacheKey(userId) { return `gabarita_submissions_v1_user_${userId}`; }
-  function getPendingQueueKey(userId) { return `gabarita_pending_v1_user_${userId}`; }
-
   function saveSubmissions() {
     try {
-      const localSubmissions = submissions.filter(item => !cloudSubmissionIds.has(item.id));
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(localSubmissions));
-      if (currentUser) {
-        const cloudSubmissions = submissions.filter(item => cloudSubmissionIds.has(item.id));
-        localStorage.setItem(getUserCacheKey(currentUser.id), JSON.stringify(cloudSubmissions));
-      }
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(submissions));
       return true;
     } catch (error) {
       console.error('Não foi possível salvar as correções neste dispositivo:', error);
       showToast('Não foi possível salvar. O armazenamento do navegador pode estar cheio.');
       return false;
     }
-  }
-
-  function setStorageStatus(message, state = 'local') {
-    const color = state === 'synced' ? '#16885e' : state === 'warning' ? '#b7791f' : '#8994a6';
-    if (els.storageStatus) { els.storageStatus.textContent = message; els.storageStatus.style.color = color; }
-    if (els.sidebarStorageStatus) {
-      const sidebarColor = state === 'synced' ? '#61dbb0' : state === 'warning' ? '#f2c46d' : '#8b9ab3';
-      els.sidebarStorageStatus.textContent = message;
-      els.sidebarStorageStatus.style.color = sidebarColor;
-    }
-  }
-
-  function updateAccountUI() {
-    if (!els.accountStatus || !els.signInButton || !els.signOutButton || !els.accountAvatar) return;
-    if (currentUser) {
-      const name = currentUser.user_metadata?.full_name || currentUser.user_metadata?.name || currentUser.email || 'Conta Google';
-      const nameParts = String(name).trim().split(/\s+/).filter(Boolean);
-      const initials = nameParts.length > 1
-        ? `${nameParts[0][0]}${nameParts[nameParts.length - 1][0]}`
-        : (nameParts[0] || '??').slice(0, 2);
-      els.accountStatus.textContent = name;
-      els.accountStatus.title = currentUser.email || name;
-      els.accountAvatar.textContent = initials.toLocaleUpperCase('pt-BR');
-      els.accountAvatar.title = name;
-      els.accountAvatar.setAttribute('aria-label', `Perfil de ${name}`);
-      els.accountAvatar.hidden = false;
-      els.signInButton.hidden = true;
-      els.signOutButton.hidden = false;
-    } else {
-      els.accountStatus.textContent = supabaseClient ? 'Não conectado' : 'Configure o Supabase';
-      els.accountStatus.title = els.accountStatus.textContent;
-      els.accountAvatar.textContent = '';
-      els.accountAvatar.hidden = true;
-      els.signInButton.hidden = false;
-      els.signInButton.disabled = !supabaseClient;
-      els.signInButton.title = supabaseClient ? 'Entrar e sincronizar suas correções' : 'Preencha supabase-config.js para habilitar o login';
-      els.signOutButton.hidden = true;
-    }
-  }
-
-  function readPendingOperations(userId) {
-    try {
-      const value = JSON.parse(localStorage.getItem(getPendingQueueKey(userId)) || '[]');
-      return Array.isArray(value) ? value : [];
-    } catch (error) { return []; }
-  }
-
-  function writePendingOperations(userId, operations) {
-    localStorage.setItem(getPendingQueueKey(userId), JSON.stringify(operations));
-  }
-
-  function enqueueCloudOperation(operation) {
-    if (!currentUser) return null;
-    const queuedOperation = { operationId: makeId(), ...operation, queuedAt: new Date().toISOString() };
-    const operations = readPendingOperations(currentUser.id);
-    operations.push(queuedOperation);
-    writePendingOperations(currentUser.id, operations);
-    return queuedOperation.operationId;
-  }
-
-  function toCloudRow(item, userId) {
-    return {
-      user_id: userId,
-      id: item.id,
-      title: item.title || '',
-      start_question: Number(item.start) || 1,
-      answer_key: item.key,
-      answers: item.answers,
-      subjects: item.key.map((_, index) => normalizeSubject(item.subjects?.[index])),
-      created_at: item.createdAt || new Date().toISOString(),
-      updated_at: item.updatedAt || item.createdAt || new Date().toISOString()
-    };
-  }
-
-  function fromCloudRow(row) {
-    const item = {
-      id: String(row.id),
-      title: String(row.title || ''),
-      start: Number(row.start_question) || 1,
-      key: Array.isArray(row.answer_key) ? row.answer_key : [],
-      answers: Array.isArray(row.answers) ? row.answers : [],
-      subjects: Array.isArray(row.subjects) ? row.subjects : [],
-      createdAt: row.created_at || new Date().toISOString(),
-      updatedAt: row.updated_at || row.created_at || new Date().toISOString()
-    };
-    if (!validSubmission(item)) return null;
-    item.subjects = item.key.map((_, index) => normalizeSubject(item.subjects[index]));
-    return item;
   }
 
   function mergeSubmissions(first, second) {
@@ -222,218 +108,35 @@
     return [...merged.values()].sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
   }
 
-  async function executeCloudOperation(operation, userId) {
-    const table = supabaseClient.from('corrections');
-    if (operation.type === 'upsertMany') {
-      // Deduplica IDs e evita que uma cópia antiga sobrescreva uma versão mais recente na nuvem.
-      const uniqueItems = new Map();
-      (operation.items || []).filter(validSubmission).forEach(item => {
-        const previous = uniqueItems.get(item.id);
-        const itemTime = new Date(item.updatedAt || item.createdAt || 0).getTime() || 0;
-        const previousTime = previous ? (new Date(previous.updatedAt || previous.createdAt || 0).getTime() || 0) : -1;
-        if (!previous || itemTime >= previousTime) uniqueItems.set(item.id, item);
-      });
-      const rows = [...uniqueItems.values()].map(item => toCloudRow(item, userId));
-      if (!rows.length) return;
-
-      for (let index = 0; index < rows.length; index += 50) {
-        const batch = rows.slice(index, index + 50);
-        const { data: existingRows, error: selectError } = await supabaseClient
-          .from('corrections')
-          .select('id,updated_at')
-          .eq('user_id', userId)
-          .in('id', batch.map(row => row.id));
-        if (selectError) throw selectError;
-
-        const existingById = new Map((existingRows || []).map(row => [row.id, row]));
-        const rowsToSave = batch.filter(row => {
-          const existing = existingById.get(row.id);
-          if (!existing) return true;
-          const incomingTime = new Date(row.updated_at).getTime() || 0;
-          const savedTime = new Date(existing.updated_at).getTime() || 0;
-          return incomingTime >= savedTime;
-        });
-        if (!rowsToSave.length) continue;
-
-        const { error } = await supabaseClient.from('corrections').upsert(rowsToSave, { onConflict: 'user_id,id' });
-        if (error) throw error;
-      }
-      return;
-    }
-    if (operation.type === 'deleteOne') {
-      const { error } = await table.delete().eq('user_id', userId).eq('id', operation.id);
-      if (error) throw error;
-      return;
-    }
-    if (operation.type === 'deleteAll') {
-      const { error } = await table.delete().eq('user_id', userId);
-      if (error) throw error;
-    }
-  }
-
-  function flushCloudQueue() {
-    if (!supabaseClient || !currentUser) return Promise.resolve(false);
-    const userId = currentUser.id;
-    const run = async () => {
-      let operations = readPendingOperations(userId);
-      while (operations.length) {
-        if (!currentUser || currentUser.id !== userId) return false;
-        const operation = operations[0];
-        try {
-          await executeCloudOperation(operation, userId);
-          operations = readPendingOperations(userId).filter(item => item.operationId !== operation.operationId);
-          writePendingOperations(userId, operations);
-        } catch (error) {
-          console.error('Falha ao sincronizar com o Supabase:', error);
-          setStorageStatus('Sincronização pendente; cópia mantida neste dispositivo', 'warning');
-          return false;
+  function migrateLegacySubmissions() {
+    const cachePrefix = 'gabarita_submissions_v1_user_';
+    const queuePrefix = 'gabarita_pending_v1_user_';
+    try {
+      const legacyKeys = [];
+      const cachedSubmissions = [];
+      for (let index = 0; index < localStorage.length; index++) {
+        const key = localStorage.key(index);
+        if (key && key.startsWith(cachePrefix)) {
+          legacyKeys.push(key);
+          cachedSubmissions.push(...loadSubmissions(key));
+        } else if (key && key.startsWith(queuePrefix)) {
+          legacyKeys.push(key);
         }
       }
-      if (currentUser?.id === userId) setStorageStatus('Sincronizado com sua conta Google', 'synced');
-      return true;
-    };
-    cloudSyncTask = cloudSyncTask.then(run, run);
-    return cloudSyncTask;
-  }
-
-  async function enqueueAndSyncCloudOperation(operation) {
-    if (!currentUser || !supabaseClient) return {queued: false, synced: true, operationId: null};
-    try {
-      const operationId = enqueueCloudOperation(operation);
-      return {queued: true, synced: await flushCloudQueue(), operationId};
-    } catch (error) {
-      console.error('Não foi possível enfileirar a sincronização:', error);
-      setStorageStatus('Salvo neste dispositivo; sincronização pendente', 'warning');
-      return {queued: false, synced: false, operationId: null};
-    }
-  }
-
-  async function syncCloudOperation(operation) {
-    const result = await enqueueAndSyncCloudOperation(operation);
-    return result.synced;
-  }
-
-  async function fetchCloudSubmissions(userId) {
-    const { data, error } = await supabaseClient
-      .from('corrections')
-      .select('id,title,start_question,answer_key,answers,subjects,created_at,updated_at')
-      .eq('user_id', userId)
-      .order('updated_at', { ascending: false });
-    if (error) throw error;
-    return (data || []).map(fromCloudRow).filter(Boolean);
-  }
-
-  function applyPendingOperations(baseSubmissions, operations) {
-    const records = new Map(baseSubmissions.map(item => [item.id, item]));
-    operations.forEach(operation => {
-      if (operation.type === 'upsertMany') {
-        (operation.items || []).filter(validSubmission).forEach(item => records.set(item.id, item));
-      } else if (operation.type === 'deleteOne') {
-        records.delete(operation.id);
-      } else if (operation.type === 'deleteAll') {
-        records.clear();
+      if (legacyKeys.length) {
+        const migratedSubmissions = mergeSubmissions(loadSubmissions(STORAGE_KEY), cachedSubmissions);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(migratedSubmissions));
+        legacyKeys.forEach(key => localStorage.removeItem(key));
       }
-    });
-    return [...records.values()].sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
-  }
-
-  async function loadUserHistory(user, flowVersion) {
-    setStorageStatus('Carregando correções da conta...', 'local');
-    const localSubmissions = loadSubmissions(STORAGE_KEY);
-    const cachedSubmissions = loadSubmissions(getUserCacheKey(user.id));
-    const cachedWithPending = applyPendingOperations(cachedSubmissions, readPendingOperations(user.id));
-    cloudSubmissionIds = new Set(cachedWithPending.map(item => item.id));
-    submissions = mergeSubmissions(localSubmissions, cachedWithPending);
-    renderStats();
-    renderHistory();
-
-    try {
-      await flushCloudQueue();
-      const cloudSubmissions = await fetchCloudSubmissions(user.id);
-      if (flowVersion !== authFlowVersion || currentUser?.id !== user.id) return;
-
-      const pendingOperations = readPendingOperations(user.id);
-      const effectiveCloudSubmissions = applyPendingOperations(cloudSubmissions, pendingOperations);
-      cloudSubmissionIds = new Set(effectiveCloudSubmissions.map(item => item.id));
-      submissions = mergeSubmissions(loadSubmissions(STORAGE_KEY), effectiveCloudSubmissions);
-      saveSubmissions();
-      renderStats();
-      renderHistory();
-
-      if (!pendingOperations.length) setStorageStatus('Sincronizado com sua conta Google', 'synced');
-      else setStorageStatus('Sincronização pendente; cópia mantida neste dispositivo', 'warning');
-      if (localSubmissions.length) showToast('Correções locais mantidas neste dispositivo; histórico da conta carregado.');
-      else if (pendingOperations.length) showToast('Conta conectada. Há alterações aguardando sincronização.');
-      else showToast('Conta Google conectada. Histórico sincronizado.');
+      return loadSubmissions(STORAGE_KEY);
     } catch (error) {
-      console.error('Não foi possível carregar o histórico da nuvem:', error);
-      if (flowVersion !== authFlowVersion || currentUser?.id !== user.id) return;
-      const pendingOperations = readPendingOperations(user.id);
-      const effectiveCachedSubmissions = applyPendingOperations(cachedSubmissions, pendingOperations);
-      cloudSubmissionIds = new Set(effectiveCachedSubmissions.map(item => item.id));
-      submissions = mergeSubmissions(loadSubmissions(STORAGE_KEY), effectiveCachedSubmissions);
-      saveSubmissions();
-      renderStats();
-      renderHistory();
-      setStorageStatus('Sem conexão com o Supabase; usando a cópia local', 'warning');
-      showToast('Não foi possível acessar o Supabase. Suas correções foram preservadas neste dispositivo.');
+      console.error('Não foi possível migrar o histórico antigo para o armazenamento local:', error);
+      showToast('Não foi possível migrar o histórico antigo. Os dados anteriores foram mantidos neste navegador.');
+      return loadSubmissions(STORAGE_KEY);
     }
   }
 
-  async function processAuthSession(session) {
-    const user = session?.user || null;
-    const nextUserId = user?.id || null;
-    if (authInitialized && nextUserId === activeUserId) {
-      if (user) currentUser = user;
-      updateAccountUI();
-      return;
-    }
-
-    authInitialized = true;
-    activeUserId = nextUserId;
-    const flowVersion = ++authFlowVersion;
-    currentUser = user;
-    updateAccountUI();
-
-    if (user) {
-      await loadUserHistory(user, flowVersion);
-    } else {
-      cloudSubmissionIds = new Set();
-      submissions = loadSubmissions(STORAGE_KEY);
-      renderStats();
-      renderHistory();
-      setStorageStatus('Histórico salvo neste navegador', 'local');
-    }
-  }
-
-  async function signInWithGoogle() {
-    if (!supabaseClient) {
-      showToast('Configure a URL e a chave pública em supabase-config.js primeiro.');
-      return;
-    }
-    try {
-      const redirectTo = `${window.location.origin}${window.location.pathname}`;
-      const { error } = await supabaseClient.auth.signInWithOAuth({
-        provider: 'google',
-        options: { redirectTo, queryParams: { prompt: 'select_account' } }
-      });
-      if (error) showToast(`Não foi possível iniciar o login: ${error.message}`);
-    } catch (error) {
-      console.error('Erro ao iniciar login Google:', error);
-      showToast('Não foi possível abrir o login Google. Confira sua conexão e configuração.');
-    }
-  }
-
-  async function signOutFromGoogle() {
-    if (!supabaseClient) return;
-    try {
-      const { error } = await supabaseClient.auth.signOut();
-      if (error) showToast(`Não foi possível sair da conta: ${error.message}`);
-    } catch (error) {
-      console.error('Erro ao encerrar sessão:', error);
-      showToast('Não foi possível encerrar a sessão. Tente novamente.');
-    }
-  }
+  submissions = migrateLegacySubmissions();
 
   function escapeHTML(value) {
     return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -740,7 +443,7 @@
     els.formTitle.textContent = editingId ? 'Editar correção' : 'Nova correção'; els.stepPill.textContent = editingId ? 'EDIÇÃO' : 'ETAPA 1';
     $('#correcao').scrollIntoView({behavior:'smooth', block:'start'});
   });
-  els.answersForm.addEventListener('submit', async event => {
+  els.answersForm.addEventListener('submit', event => {
     event.preventDefault(); if (!currentDraft) return;
     const key = gridValues(els.keyGrid), answers = gridValues(els.studentGrid), subjects = gridValues(els.subjectGrid);
     const missing = key.findIndex(value => !LETTERS.includes(value));
@@ -748,31 +451,11 @@
     const now = new Date().toISOString();
     const old = submissions.find(item => item.id === editingId);
     const item = {id:editingId || makeId(), title:els.examTitle.value.trim() || `Prova de ${currentDraft.count} questões`, start:currentDraft.start, key, answers, subjects, createdAt:old?.createdAt || now, updatedAt:now};
-    const wasCloudSubmission = Boolean(old && cloudSubmissionIds.has(old.id));
-    const syncToCloud = Boolean(currentUser && supabaseClient && (!old || wasCloudSubmission));
-    if (syncToCloud) cloudSubmissionIds.add(item.id);
     if (old) submissions = submissions.map(entry => entry.id === editingId ? item : entry); else submissions.unshift(item);
-    if (!saveSubmissions()) {
-      if (!wasCloudSubmission) cloudSubmissionIds.delete(item.id);
-      return;
-    }
-    let synced = true;
-    let isCloudSubmission = syncToCloud;
-    if (syncToCloud) {
-      const syncResult = await enqueueAndSyncCloudOperation({ type: 'upsertMany', items: [item] });
-      synced = syncResult.synced;
-      if (!wasCloudSubmission && !syncResult.queued) {
-        cloudSubmissionIds.delete(item.id);
-        saveSubmissions();
-        isCloudSubmission = false;
-      }
-    }
+    if (!saveSubmissions()) return;
     activeResultId = item.id; renderStats(); renderHistory(); renderResult(item);
     const actionText = old ? 'Correção atualizada' : 'Correção salva';
-    const toast = isCloudSubmission
-      ? (synced ? `${actionText} e sincronizada.` : `${actionText} neste dispositivo. A sincronização ficará pendente.`)
-      : (currentUser ? `${actionText} localmente.` : `${actionText} no histórico!`);
-    showToast(toast);
+    showToast(`${actionText} no histórico local!`);
     startNewDraft();
     navigate(`/correcao/${encodeURIComponent(item.id)}`, { replace: true });
   });
@@ -965,7 +648,6 @@
   function renderHistory() {
     const sorted = [...submissions].sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
     if (!sorted.length) els.historySearch.value = '';
-    const pendingOperations = currentUser ? readPendingOperations(currentUser.id) : [];
     const searchTerm = normalizeSearchText(els.historySearch.value);
     const filtered = sorted.filter(item => {
       if (!searchTerm) return true;
@@ -975,20 +657,6 @@
     });
     els.historyBody.innerHTML = filtered.map(item => {
       const result = calculate(item), pct = result.percent;
-      const isCloud = cloudSubmissionIds.has(item.id);
-      const hasPendingOperation = pendingOperations.some(operation =>
-        (operation.type === 'deleteOne' && operation.id === item.id) ||
-        (operation.type === 'upsertMany' && (operation.items || []).some(pendingItem => pendingItem.id === item.id))
-      );
-      const storageClass = `${isCloud ? 'cloud' : 'local'}${hasPendingOperation ? ' pending' : ''}`;
-      const storageIcon = hasPendingOperation ? 'sync' : (isCloud ? 'cloud' : 'hard_drive');
-      const storageLabel = hasPendingOperation
-        ? `${isCloud ? 'Na nuvem' : 'Local'}; sincronização pendente.`
-        : (isCloud
-          ? 'Na nuvem. Clique para manter esta correção apenas localmente.'
-          : currentUser && supabaseClient
-            ? 'Local. Clique para enviar esta correção para a nuvem.'
-            : 'Local. Entre na sua conta para enviar esta correção para a nuvem.');
       const subjects = [...new Set((item.subjects || []).filter(subject => subject && subject !== 'Sem matéria'))];
       const subjectTags = subjects.length
         ? `${subjects.slice(0, 5).map(subject => subjectTag(subject, 'history-subject-tag')).join('')}${subjects.length > 5 ? `<span class="subject-overflow">+${subjects.length - 5}</span>` : ''}`
@@ -997,7 +665,7 @@
         <div class="history-card-top"><div class="exam-icon material-symbols-outlined" aria-hidden="true">description</div><div class="history-card-title"><h3 title="${escapeHTML(item.title || '')}">${escapeHTML(item.title || `Prova de ${result.total} questões`)}</h3><p>${escapeHTML(formatDate(item.updatedAt || item.createdAt))} · ${result.total} questões</p></div><span class="score-pill">${result.correct}/${result.total}</span></div>
         <div class="history-score-row"><strong>${pct.toFixed(1).replace('.', ',')}%</strong><div class="history-progress-track"><div class="history-progress-fill" style="width:${pct}%"></div></div><span>${result.correct} certas · ${result.wrong + result.blank} erradas</span></div>
         <div class="history-subject-tags">${subjectTags}</div>
-        <div class="history-card-actions"><button class="row-action storage-action ${storageClass}" type="button" data-action="storage" aria-label="${storageLabel}" title="${storageLabel}" ${!currentUser || !supabaseClient || hasPendingOperation ? 'disabled' : ''}><span class="material-symbols-outlined" aria-hidden="true">${storageIcon}</span></button><button class="row-action view" type="button" data-action="view">Ver gabarito completo <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button><button class="row-action" type="button" data-action="edit">Editar</button><button class="row-action delete" type="button" data-action="delete">Excluir</button></div>
+        <div class="history-card-actions"><button class="row-action view" type="button" data-action="view">Ver gabarito completo <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span></button><button class="row-action" type="button" data-action="edit">Editar</button><button class="row-action delete" type="button" data-action="delete">Excluir</button></div>
       </article>`;
     }).join('');
     els.historyEmpty.classList.toggle('hidden', submissions.length > 0);
@@ -1008,52 +676,6 @@
       ? `${filtered.length} ${filtered.length === 1 ? 'correção encontrada' : 'correções encontradas'} de ${submissions.length}`
       : `${submissions.length} ${submissions.length === 1 ? 'correção salva' : 'correções salvas'}`;
   }
-  async function changeSubmissionStorage(item, shouldBeCloud) {
-    if (!currentUser || !supabaseClient) {
-      showToast('Entre na sua conta Google para transferir correções.');
-      return;
-    }
-    const userId = currentUser.id;
-    const wasCloud = cloudSubmissionIds.has(item.id);
-    if (wasCloud === shouldBeCloud) return;
-
-    if (shouldBeCloud) cloudSubmissionIds.add(item.id);
-    else cloudSubmissionIds.delete(item.id);
-    if (!saveSubmissions()) {
-      if (wasCloud) cloudSubmissionIds.add(item.id);
-      else cloudSubmissionIds.delete(item.id);
-      return;
-    }
-
-    const operation = shouldBeCloud
-      ? { type: 'upsertMany', items: [item] }
-      : { type: 'deleteOne', id: item.id };
-    let operationId;
-    try {
-      operationId = enqueueCloudOperation(operation);
-    } catch (error) {
-      console.error('Não foi possível registrar a transferência da correção:', error);
-      if (wasCloud) cloudSubmissionIds.add(item.id);
-      else cloudSubmissionIds.delete(item.id);
-      saveSubmissions();
-      renderHistory();
-      showToast('Não foi possível registrar a transferência. A correção permaneceu no armazenamento anterior.');
-      return;
-    }
-    renderHistory();
-    await flushCloudQueue();
-    if (currentUser?.id !== userId) return;
-
-    const stillPending = readPendingOperations(userId).some(operation => operation.operationId === operationId);
-    renderHistory();
-    if (stillPending) {
-      showToast(shouldBeCloud
-        ? 'Correção mantida neste dispositivo; envio para a nuvem pendente.'
-        : 'Cópia local criada; remoção da nuvem pendente.');
-    } else {
-      showToast(shouldBeCloud ? 'Correção enviada para a nuvem.' : 'Correção removida da nuvem e mantida neste dispositivo.');
-    }
-  }
   els.historySearch.addEventListener('input', renderHistory);
   els.historyBody.addEventListener('click', event => {
     const card = event.target.closest('.history-card[data-id]');
@@ -1062,25 +684,18 @@
     const item = submissions.find(entry => entry.id === card.dataset.id);
     if (!item) return;
     const action = button ? button.dataset.action : 'view';
-    if (action === 'storage') {
-      changeSubmissionStorage(item, !cloudSubmissionIds.has(item.id));
-      return;
-    }
     if (action === 'view') navigate(`/correcao/${encodeURIComponent(item.id)}`);
     if (action === 'edit') navigate(`/correcao/${encodeURIComponent(item.id)}/editar`);
     if (action === 'delete') askConfirm({
       title: 'Excluir este envio?',
       message: `“${item.title}” será removido do histórico. Essa ação não pode ser desfeita.`,
       confirmText: 'Excluir envio',
-      onConfirm: async () => {
-        const wasCloud = cloudSubmissionIds.has(item.id);
+      onConfirm: () => {
         submissions = submissions.filter(entry => entry.id !== item.id);
-        if (wasCloud) cloudSubmissionIds.delete(item.id);
         if (!saveSubmissions()) return;
-        const synced = wasCloud ? await syncCloudOperation({ type: 'deleteOne', id: item.id }) : true;
         if (activeResultId === item.id) renderResult(null);
         renderStats(); renderHistory();
-        showToast(wasCloud && !synced ? 'Removido deste dispositivo; exclusão pendente de sincronização.' : 'Envio excluído do histórico.');
+        showToast('Envio excluído do histórico local.');
       }
     });
   });
@@ -1095,16 +710,11 @@
   });
   $('#clear-history-button').addEventListener('click',()=>{
     if(!submissions.length){showToast('Seu histórico já está vazio.');return;}
-    askConfirm({title:'Apagar todo o histórico?',message:currentUser ? 'Todas as correções locais e da nuvem serão removidas. Considere exportar uma cópia antes.' : 'Todos os resultados salvos neste navegador serão removidos. Considere exportar uma cópia antes.',confirmText:'Apagar tudo',onConfirm:async()=>{
-      const hadCloudSubmissions = cloudSubmissionIds.size > 0;
+    askConfirm({title:'Apagar todo o histórico?',message:'Todos os resultados salvos neste navegador serão removidos. Considere exportar uma cópia antes.',confirmText:'Apagar tudo',onConfirm:()=>{
       submissions=[];
-      cloudSubmissionIds = new Set();
       if (!saveSubmissions()) return;
-      const synced = currentUser && hadCloudSubmissions
-        ? await syncCloudOperation({type:'deleteAll'})
-        : true;
       renderStats();renderHistory();renderResult(null);
-      showToast(currentUser && hadCloudSubmissions && !synced ? 'Histórico removido deste dispositivo; exclusão pendente de sincronização.' : 'Histórico apagado.');
+      showToast('Histórico local apagado.');
     }});
   });
   $('#export-button').addEventListener('click',()=>{
@@ -1119,26 +729,13 @@
       if(!Array.isArray(incoming))throw new Error('Formato inválido');
       const clean=incoming.filter(validSubmission).map(item=>({id:typeof item.id==='string'?item.id:makeId(),title:String(item.title||`Prova de ${item.key.length} questões`).slice(0,80),start:Math.max(1,Number(item.start)||1),key:item.key.map(v=>LETTERS.includes(v)?v:''),answers:item.answers.map(v=>LETTERS.includes(v)?v:''),subjects:item.key.map((_,i)=>normalizeSubject(item.subjects?.[i])),createdAt:item.createdAt||new Date().toISOString(),updatedAt:item.updatedAt||item.createdAt||new Date().toISOString()})).filter(item=>item.key.every(Boolean));
       if(!clean.length)throw new Error('Nenhum envio válido');
-      askConfirm({title:'Importar histórico?',message:`${clean.length} envio(s) válido(s) encontrado(s). Registros com o mesmo ID serão atualizados e os demais adicionados. Novos registros importados ficarão locais.`,confirmText:'Importar',danger:false,onConfirm:async()=>{
+      askConfirm({title:'Importar histórico?',message:`${clean.length} envio(s) válido(s) encontrado(s). Registros com o mesmo ID serão atualizados e os demais adicionados.`,confirmText:'Importar',danger:false,onConfirm:()=>{
         const map=new Map(submissions.map(item=>[item.id,item]));
-        const cloudUpdates = [];
-        clean.forEach(item=>{
-          map.set(item.id,item);
-          if (cloudSubmissionIds.has(item.id)) cloudUpdates.push(item);
-        });
+        clean.forEach(item=>map.set(item.id,item));
         submissions=Array.from(map.values()).sort((a,b)=>new Date(b.updatedAt)-new Date(a.updatedAt));
         if(saveSubmissions()){
-          const uniqueCloudUpdates = [...new Map(cloudUpdates.map(item => [item.id, item])).values()];
-          const synced = uniqueCloudUpdates.length
-            ? await syncCloudOperation({type:'upsertMany',items:uniqueCloudUpdates})
-            : true;
           renderStats();renderHistory();
-          const message = uniqueCloudUpdates.length && !synced
-            ? `${clean.length} envio(s) importado(s); atualização na nuvem pendente.`
-            : currentUser
-              ? `${clean.length} envio(s) importado(s); novos registros mantidos localmente.`
-              : `${clean.length} envio(s) importado(s).`;
-          showToast(message);
+          showToast(`${clean.length} envio(s) importado(s) no histórico local.`);
         }
       }});
     }catch(error){showToast('Não foi possível importar. Selecione um JSON exportado pelo Gabarita.');}finally{els.importFile.value='';}
@@ -1164,27 +761,6 @@
     $('#start-correction-button').click();
   });
   $('#home-open-history-button').addEventListener('click',()=>navigate('/historico'));
-  els.signInButton?.addEventListener('click', signInWithGoogle);
-  els.signOutButton?.addEventListener('click', signOutFromGoogle);
-
   renderStats();renderHistory();
   applyRoute(currentRoute());
-  updateAccountUI();
-  if (supabaseClient) {
-    supabaseClient.auth.onAuthStateChange((event, session) => {
-      if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'USER_UPDATED') {
-        Promise.resolve().then(() => processAuthSession(session));
-      }
-    });
-    supabaseClient.auth.getSession().then(({ data, error }) => {
-      if (error) {
-        console.error('Não foi possível recuperar a sessão do Supabase:', error);
-        setStorageStatus('Não foi possível validar a sessão; histórico local disponível', 'warning');
-        return;
-      }
-      processAuthSession(data.session);
-    });
-  } else {
-    setStorageStatus('Histórico salvo neste navegador', 'local');
-  }
 })();
