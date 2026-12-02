@@ -67,5 +67,3 @@ Gabarita/
 ## 👨‍💻 Autor
 
 **Vinícius Assunção** 🎓
-
-[GitHub](https://github.com/ViniciusAssuncaoSantos)
