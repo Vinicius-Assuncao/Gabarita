@@ -60,6 +60,7 @@
   let subjectSortOrder = 'desc';
   let activeReviewFilter = 'all';
   let activeReviewSubject = 'all';
+  let activeReviewArea = 'all';
   let detailReturnScreen = 'correction';
   let toastTimeout;
   let pendingConfirm = null;
@@ -450,7 +451,7 @@
     if (missing !== -1) { showToast(`Preencha o gabarito oficial da questão ${currentDraft.start + missing}.`); els.keyGrid.querySelectorAll('select')[missing].focus(); return; }
     const now = new Date().toISOString();
     const old = submissions.find(item => item.id === editingId);
-    const item = {id:editingId || makeId(), title:els.examTitle.value.trim() || `Prova de ${currentDraft.count} questões`, start:currentDraft.start, key, answers, subjects, createdAt:old?.createdAt || now, updatedAt:now};
+    const item = {id:editingId || makeId(), title:els.examTitle.value.trim() || `Prova de ${currentDraft.count} questões`, start:currentDraft.start, key, answers, subjects, subjectGroup:old?.subjectGroup === 'area' ? 'area' : 'subject', createdAt:old?.createdAt || now, updatedAt:now};
     if (old) submissions = submissions.map(entry => entry.id === editingId ? item : entry); else submissions.unshift(item);
     if (!saveSubmissions()) return;
     activeResultId = item.id; renderStats(); renderHistory(); renderResult(item);
@@ -481,6 +482,9 @@
     activeResultId = item.id;
     activeReviewFilter = 'all';
     activeReviewSubject = 'all';
+    activeReviewArea = 'all';
+    subjectGroup = item.subjectGroup === 'area' ? 'area' : 'subject';
+    els.subjectGroup.value = subjectGroup;
     const result = calculate(item);
     els.resultStatus.textContent = 'Concluído';
     els.resultStatus.classList.add('done');
@@ -558,7 +562,7 @@
     });
     els.subjectPerformanceTitle.textContent = areaMode ? 'Desempenho por área do conhecimento' : 'Desempenho por matéria';
     els.subjectPerformanceDescription.textContent = areaMode
-      ? 'Soma automática das questões de todas as matérias de cada área. “Sem matéria” e “Outra” não entram nesta visualização.'
+      ? '“Sem matéria” e “Outra” não entram nesta visualização.'
       : 'Acertos sobre o total de questões da matéria, incluindo as em branco.';
     els.subjectPerformanceList.innerHTML = sorted.map(({subject, correct, total, colors, parts, icon}) => {
       const percent = total ? correct / total * 100 : 0;
@@ -570,9 +574,9 @@
         ? `<span class="review-subject" style="${style}"><span class="material-symbols-outlined" aria-hidden="true">${icon}</span>${escapeHTML(subject)}</span>`
         : subjectTag(subject);
       const subjectFilterAttributes = areaMode
-        ? ''
+        ? ` role="button" tabindex="0" data-area="${escapeHTML(subject)}" aria-label="Filtrar questões por ${escapeHTML(subject)}" aria-pressed="${activeReviewArea === subject}"`
         : ` role="button" tabindex="0" data-subject="${escapeHTML(subject)}" aria-label="Filtrar questões por ${escapeHTML(subject)}" aria-pressed="${activeReviewSubject === subject}"`;
-      return `<article class="subject-performance-card${perfect ? ' perfect-score' : ''}${areaMode ? '' : ' subject-performance-card-clickable'}"${subjectFilterAttributes} style="${style}">
+      return `<article class="subject-performance-card${perfect ? ' perfect-score' : ''} subject-performance-card-clickable"${subjectFilterAttributes} style="${style}">
         <div class="subject-performance-top"><div class="subject-performance-subject">${subjectLabel}${perfect ? '<svg class="subject-perfect-trophy" role="img" aria-label="Aproveitamento perfeito" viewBox="0 0 24 24"><path d="M7 3h10v3h4v3a5 5 0 0 1-5 5h-.4a5 5 0 0 1-2.6 2.7V20h4v2H7v-2h4v-3.3A5 5 0 0 1 8.4 14H8a5 5 0 0 1-5-5V6h4V3Zm0 5H5v1a3 3 0 0 0 2.7 3A8 8 0 0 1 7 9V8Zm10 0v1a8 8 0 0 1-.7 3A3 3 0 0 0 19 9V8h-2Z"/></svg>' : ''}</div><strong>${percent.toFixed(1).replace('.', ',')}%</strong></div>
         <div class="subject-performance-score">${correct}/${total} <span>acertos</span></div>
         ${areaMode ? `<div class="area-breakdown">${parts.map(part => `<span>${escapeHTML(part.subject)} <b>${part.correct}/${part.total}</b></span>`).join('')}</div>` : ''}
@@ -584,6 +588,17 @@
   }
   els.subjectGroup.addEventListener('change', () => {
     subjectGroup = els.subjectGroup.value;
+    const item = submissions.find(entry => entry.id === activeResultId);
+    if (item) {
+      const previousGroup = item.subjectGroup === 'area' ? 'area' : 'subject';
+      item.subjectGroup = subjectGroup;
+      if (!saveSubmissions()) {
+        item.subjectGroup = previousGroup;
+        subjectGroup = previousGroup;
+        els.subjectGroup.value = previousGroup;
+      }
+    }
+    setReviewSubject('all');
     renderSubjectPerformance();
   });
   els.subjectSort.addEventListener('change', () => {
@@ -592,10 +607,12 @@
   });
   function applyReviewFilters() {
     let visible = 0;
+    const selectedArea = KNOWLEDGE_AREAS.find(area => area.name === activeReviewArea);
     els.reviewList.querySelectorAll('.review-card').forEach(card => {
       const matchesStatus = activeReviewFilter === 'all' || card.dataset.status === activeReviewFilter;
       const matchesSubject = activeReviewSubject === 'all' || card.dataset.subject === activeReviewSubject;
-      const show = matchesStatus && matchesSubject;
+      const matchesArea = activeReviewArea === 'all' || selectedArea?.subjects.includes(card.dataset.subject);
+      const show = matchesStatus && matchesSubject && matchesArea;
       card.classList.toggle('filtered-out', !show);
       if (show) visible++;
     });
@@ -611,22 +628,45 @@
   });
   function setReviewSubject(subject) {
     activeReviewSubject = subject;
+    activeReviewArea = 'all';
     els.reviewSubjectFilter.value = subject;
-    els.subjectPerformanceList.querySelectorAll('.subject-performance-card[role="button"]').forEach(card => {
+    els.subjectPerformanceList.querySelectorAll('.subject-performance-card[data-subject]').forEach(card => {
       card.setAttribute('aria-pressed', String(card.dataset.subject === subject));
+    });
+    els.subjectPerformanceList.querySelectorAll('.subject-performance-card[data-area]').forEach(card => {
+      card.setAttribute('aria-pressed', 'false');
     });
     applyReviewFilters();
   }
+  function setReviewArea(area) {
+    activeReviewArea = area;
+    activeReviewSubject = 'all';
+    els.reviewSubjectFilter.value = 'all';
+    els.subjectPerformanceList.querySelectorAll('.subject-performance-card[data-area]').forEach(card => {
+      card.setAttribute('aria-pressed', String(card.dataset.area === area));
+    });
+    els.subjectPerformanceList.querySelectorAll('.subject-performance-card[data-subject]').forEach(card => {
+      card.setAttribute('aria-pressed', 'false');
+    });
+    applyReviewFilters();
+  }
+  function activatePerformanceFilter(card) {
+    if (card.dataset.area) {
+      setReviewArea(activeReviewArea === card.dataset.area ? 'all' : card.dataset.area);
+    } else if (card.dataset.subject) {
+      setReviewSubject(activeReviewSubject === card.dataset.subject ? 'all' : card.dataset.subject);
+    }
+  }
   els.subjectPerformanceList.addEventListener('click', event => {
     const card = event.target.closest('.subject-performance-card[role="button"]');
-    if (card) setReviewSubject(activeReviewSubject === card.dataset.subject ? 'all' : card.dataset.subject);
+    if (card) activatePerformanceFilter(card);
   });
   els.subjectPerformanceList.addEventListener('keydown', event => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
     const card = event.target.closest('.subject-performance-card[role="button"]');
     if (!card) return;
     event.preventDefault();
-    setReviewSubject(activeReviewSubject === card.dataset.subject ? 'all' : card.dataset.subject);
+    activatePerformanceFilter(card);
   });
   $('.subject-performance').addEventListener('click', event => {
     if (event.target.closest('.subject-performance-card, .subject-performance-controls')) return;
@@ -727,7 +767,7 @@
     try{
       const parsed=JSON.parse(await file.text()), incoming=Array.isArray(parsed)?parsed:parsed.submissions;
       if(!Array.isArray(incoming))throw new Error('Formato inválido');
-      const clean=incoming.filter(validSubmission).map(item=>({id:typeof item.id==='string'?item.id:makeId(),title:String(item.title||`Prova de ${item.key.length} questões`).slice(0,80),start:Math.max(1,Number(item.start)||1),key:item.key.map(v=>LETTERS.includes(v)?v:''),answers:item.answers.map(v=>LETTERS.includes(v)?v:''),subjects:item.key.map((_,i)=>normalizeSubject(item.subjects?.[i])),createdAt:item.createdAt||new Date().toISOString(),updatedAt:item.updatedAt||item.createdAt||new Date().toISOString()})).filter(item=>item.key.every(Boolean));
+      const clean=incoming.filter(validSubmission).map(item=>({id:typeof item.id==='string'?item.id:makeId(),title:String(item.title||`Prova de ${item.key.length} questões`).slice(0,80),start:Math.max(1,Number(item.start)||1),key:item.key.map(v=>LETTERS.includes(v)?v:''),answers:item.answers.map(v=>LETTERS.includes(v)?v:''),subjects:item.key.map((_,i)=>normalizeSubject(item.subjects?.[i])),subjectGroup:item.subjectGroup==='area'?'area':'subject',createdAt:item.createdAt||new Date().toISOString(),updatedAt:item.updatedAt||item.createdAt||new Date().toISOString()})).filter(item=>item.key.every(Boolean));
       if(!clean.length)throw new Error('Nenhum envio válido');
       askConfirm({title:'Importar histórico?',message:`${clean.length} envio(s) válido(s) encontrado(s). Registros com o mesmo ID serão atualizados e os demais adicionados.`,confirmText:'Importar',danger:false,onConfirm:()=>{
         const map=new Map(submissions.map(item=>[item.id,item]));
